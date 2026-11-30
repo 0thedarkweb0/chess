@@ -28,10 +28,16 @@ public class Server {
         var gameDAO = new SqlGameDAO();
         var gameService = new GameService(authDAO, gameDAO);
         var userService = new UserService(userDAO, authDAO);
-
         var clearService = new ClearService(userDAO,authDAO,gameDAO);
+
         javalin = Javalin.create(config ->
                 config.staticFiles.add("web"));
+        javalin.ws("/ws", ws -> {
+            ws.onConnect(ctx -> System.out.println("WebSocket connected"));
+            ws.onMessage(ctx -> ctx.send("WebSocket response: " + ctx.message()));
+            ws.onClose(ctx -> System.out.println("WebSocket closed"));
+        });
+
         javalin.exception(DataAccessException.class,
                 (e, ctx) -> sendError(ctx, 500, "Error: database operation failed"));
         javalin.exception(BadRequestException.class,

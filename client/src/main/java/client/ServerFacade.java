@@ -112,7 +112,7 @@ public class ServerFacade {
     }
 
     public void createGame(String authToken, String gameName)
-    throws IOException, InterruptedException {
+            throws IOException, InterruptedException {
         var body = gson.toJson(new CreateGameRequestBody(gameName));
         var request = HttpRequest.newBuilder()
                 .uri(URI.create(serverUrl + "/game"))
@@ -138,8 +138,8 @@ public class ServerFacade {
         }
     }
 
-        public List<GameInfo> listGame(String authToken)
-        throws IOException, InterruptedException{
+    public List<GameInfo> listGame(String authToken)
+            throws IOException, InterruptedException{
             var request = HttpRequest.newBuilder()
                     .uri(URI.create(serverUrl + "/game"))
                     .header("authorization", authToken)
@@ -161,6 +161,7 @@ public class ServerFacade {
                 throw new IllegalStateException("The server could not list the games.");
             }
         }
+
     public void joinGame(String authToken, int gameID, String playerColor)
             throws IOException, InterruptedException {
         var body = gson.toJson(new JoinGameRequestBody(playerColor, gameID));
