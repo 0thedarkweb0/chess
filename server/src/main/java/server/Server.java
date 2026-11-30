@@ -1,4 +1,6 @@
 package server;
+import com.google.gson.JsonSyntaxException;
+import websocket.commands.UserGameCommand;
 import com.google.gson.Gson;
 import dataaccess.AlreadyTakenException;
 import dataaccess.BadRequestException;
@@ -29,12 +31,13 @@ public class Server {
         var gameService = new GameService(authDAO, gameDAO);
         var userService = new UserService(userDAO, authDAO);
         var clearService = new ClearService(userDAO,authDAO,gameDAO);
+        var webSocketHandler = new WebSocketHandler(gson);
 
         javalin = Javalin.create(config ->
                 config.staticFiles.add("web"));
         javalin.ws("/ws", ws -> {
             ws.onConnect(ctx -> System.out.println("WebSocket connected"));
-            ws.onMessage(ctx -> ctx.send("WebSocket response: " + ctx.message()));
+            ws.onMessage(webSocketHandler::handleMessage);
             ws.onClose(ctx -> System.out.println("WebSocket closed"));
         });
 
