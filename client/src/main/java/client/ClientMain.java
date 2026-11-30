@@ -95,7 +95,7 @@ public class ClientMain {
                         playGameHelp(games,scanner,currentUser,facade);
                         break;}
                     case "observe": {
-                        observeHelp(games,scanner);
+                        observeHelp(games,scanner,facade,currentUser);
                         break;}
                     case "quit":
                         running = false;
@@ -170,7 +170,17 @@ public class ClientMain {
 
         return textColor + symbol + RESET_TEXT_COLOR;
     }
-    private static void observeHelp(List<ServerFacade.GameInfo> games, Scanner scanner) {
+    private static void observeHelp(List<ServerFacade.GameInfo> games, Scanner scanner,ServerFacade facade, AuthData currentUser) {
+        try {
+            games = facade.listGame(currentUser.authToken());
+        }catch (IllegalStateException e){
+            System.out.println(e.getMessage());
+        } catch (IOException e){
+            System.out.println("Could not connect to the server");
+        } catch (InterruptedException e){
+            Thread.currentThread().interrupt();
+            System.out.println("List games was interrupted");
+        }
         if (games.isEmpty()) {
             System.out.println("List games first so you can choose a game.");
             return;
@@ -193,9 +203,15 @@ public class ClientMain {
         drawBoard(new ChessGame().getBoard(), false);
     }
     private static void playGameHelp(List<ServerFacade.GameInfo> games, Scanner scanner, AuthData currentUser, ServerFacade facade){
-        if (games.isEmpty()) {
-            System.out.println("List games first. There are no games to select.");
-            return;
+        try {
+            games = facade.listGame(currentUser.authToken());
+        }catch (IllegalStateException e){
+            System.out.println(e.getMessage());
+        } catch (IOException e){
+            System.out.println("Could not connect to the server");
+        } catch (InterruptedException e){
+            Thread.currentThread().interrupt();
+            System.out.println("List games was interrupted");
         }
 
         System.out.print("Game number: ");
