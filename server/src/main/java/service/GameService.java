@@ -8,6 +8,7 @@ import dataaccess.UnauthorizedException;
 import model.GameData;
 import service.records.*;
 
+import javax.xml.crypto.Data;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -88,5 +89,19 @@ public class GameService{
 
         gameDAO.updateGame(new GameData(
                 game.gameID(), white, black, game.gameName(), game.game()));
+    }
+
+    public GameData returnGameConnect(String authToken, int gameID)
+            throws DataAccessException, BadRequestException {
+        if(authToken==null||authDAO.getAuth(authToken) == null){
+            throw new UnauthorizedException("invalid auth token");
+        }
+
+        GameData game = gameDAO.getGame(gameID);
+
+        if(game==null){
+            throw new BadRequestException("game does not exist");
+        }
+        return game;
     }
 }
