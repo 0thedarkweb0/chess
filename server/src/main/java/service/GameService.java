@@ -91,7 +91,7 @@ public class GameService{
                 game.gameID(), white, black, game.gameName(), game.game()));
     }
 
-    public GameData returnGameConnect(String authToken, int gameID)
+    public   GameData returnGameConnect(String authToken, int gameID)
             throws DataAccessException, BadRequestException {
         if(authToken==null||authDAO.getAuth(authToken) == null){
             throw new UnauthorizedException("invalid auth token");

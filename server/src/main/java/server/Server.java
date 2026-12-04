@@ -31,7 +31,7 @@ public class Server {
         var gameService = new GameService(authDAO, gameDAO);
         var userService = new UserService(userDAO, authDAO);
         var clearService = new ClearService(userDAO,authDAO,gameDAO);
-        var webSocketHandler = new WebSocketHandler(gson);
+        var webSocketHandler = new WebSocketHandler(gson, gameService);
 
         javalin = Javalin.create(config ->
                 config.staticFiles.add("web"));

@@ -1,15 +1,24 @@
 package server;
 
 import com.google.gson.Gson;
+import dataaccess.BadRequestException;
+import dataaccess.DataAccessException;
 import io.javalin.websocket.WsContext;
 import io.javalin.websocket.WsMessageContext;
+import model.GameData;
+import service.GameService;
 import websocket.commands.UserGameCommand;
+
+import java.util.Map;
 
 public class WebSocketHandler {
     private final Gson gson;
+    private final GameService gameService;
 
-    public WebSocketHandler(Gson gson) {
+
+    public WebSocketHandler(Gson gson, GameService gameService) {
         this.gson = gson;
+        this.gameService = gameService;
     }
     public void handleMessage(WsMessageContext ctx) {
             UserGameCommand command =
@@ -29,7 +38,26 @@ public class WebSocketHandler {
     }
 
     private void handleConnect(WsContext ctx, UserGameCommand command) {
-        // TODO: implement later
+
+        try {
+            GameData game;
+            game = gameService.returnGameConnect(
+                    command.getAuthToken(),
+                    command.getGameID()
+            );
+
+            ctx.send(gson.toJson(Map.of(
+                    "serverMessageType", "LOAD_GAME",
+                    "game", game
+            )));
+        } catch (DataAccessException e) {
+            ctx.send(gson.toJson(Map.of(
+                    "serverMessageType", "ERROR",
+                    "errorMessage", "Error: could not connect to game"
+            )));
+        } catch (BadRequestException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private void handleMakeMove(WsContext ctx, UserGameCommand command) {
