@@ -3,6 +3,7 @@ package server;
 import com.google.gson.Gson;
 import dataaccess.BadRequestException;
 import dataaccess.DataAccessException;
+import dataaccess.UnauthorizedException;
 import io.javalin.websocket.WsContext;
 import io.javalin.websocket.WsMessageContext;
 import model.GameData;
@@ -50,13 +51,10 @@ public class WebSocketHandler {
                     "serverMessageType", "LOAD_GAME",
                     "game", game
             )));
+        } catch (BadRequestException | UnauthorizedException e) {
+            sendError(ctx, "Error: " + e.getMessage());
         } catch (DataAccessException e) {
-            ctx.send(gson.toJson(Map.of(
-                    "serverMessageType", "ERROR",
-                    "errorMessage", "Error: could not connect to game"
-            )));
-        } catch (BadRequestException e) {
-            throw new RuntimeException(e);
+            sendError(ctx, "Error: could not connect to game");
         }
     }
 
@@ -70,6 +68,13 @@ public class WebSocketHandler {
 
     private void handleResign(WsContext ctx, UserGameCommand command) {
         // TODO: implement later
+    }
+
+    private void sendError(WsContext ctx, String message) {
+        ctx.send(gson.toJson(Map.of(
+                "serverMessageType", "ERROR",
+                "errorMessage", message
+        )));
     }
 
 }
