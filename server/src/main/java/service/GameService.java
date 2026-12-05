@@ -91,10 +91,14 @@ public class GameService{
                 game.gameID(), white, black, game.gameName(), game.game()));
     }
 
-    public   GameData returnGameConnect(String authToken, int gameID)
+    public   GameData returnGameConnect(String authToken, Integer gameID)
             throws DataAccessException, BadRequestException {
         if(authToken==null||authDAO.getAuth(authToken) == null){
             throw new UnauthorizedException("invalid auth token");
+        }
+
+        if (gameID == null) {
+            throw new BadRequestException("missing game ID");
         }
 
         GameData game = gameDAO.getGame(gameID);
@@ -103,5 +107,19 @@ public class GameService{
             throw new BadRequestException("game does not exist");
         }
         return game;
+    }
+
+    public String usernameForAuthToken(String authToken)
+            throws DataAccessException {
+        if (authToken == null) {
+            throw new UnauthorizedException("invalid auth token");
+        }
+
+        var auth = authDAO.getAuth(authToken);
+        if (auth == null) {
+            throw new UnauthorizedException("invalid auth token");
+        }
+
+        return auth.username();
     }
 }

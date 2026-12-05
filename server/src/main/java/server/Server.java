@@ -38,8 +38,10 @@ public class Server {
         javalin.ws("/ws", ws -> {
             ws.onConnect(ctx -> System.out.println("WebSocket connected"));
             ws.onMessage(webSocketHandler::handleMessage);
-            ws.onClose(ctx -> System.out.println("WebSocket closed"));
-        });
+            ws.onClose(ctx -> {
+                webSocketHandler.handleClose(ctx);
+                System.out.println("WebSocket closed");
+            });        });
 
         javalin.exception(DataAccessException.class,
                 (e, ctx) -> sendError(ctx, 500, "Error: database operation failed"));
