@@ -1,5 +1,6 @@
 package server;
 
+import chess.*;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import dataaccess.BadRequestException;
@@ -109,8 +110,99 @@ public class WebSocketHandler {
         }
     }
 
-    private void handleMakeMove(WsContext ctx, UserGameCommand command) {
-        // TODO: implement later
+    private synchronized void handleMakeMove(
+            WsContext ctx,
+            UserGameCommand command
+    ) {
+        try {
+            if (command.getGameID() == null || command.getMove() == null) {
+                sendError(ctx, "Error: missing game ID or move");
+                return;
+            }
+
+            ConnectedClient connection = clientInfo.get(ctx);
+            if (connection == null
+                    || connection.gameID() != command.getGameID()) {
+                sendError(ctx, "Error: connect to the game before making a move");
+                return;
+            }
+
+            String username =
+                    gameService.usernameForAuthToken(command.getAuthToken());
+            if (!username.equals(connection.username())) {
+                sendError(ctx, "Error: invalid auth token for this connection");
+                return;
+            }
+
+            if (connection.color() == null) {
+                sendError(ctx, "Error: observers cannot make moves");
+                return;
+            }
+
+            GameData gameData = gameService.returnGameConnect(
+                    command.getAuthToken(),
+                    command.getGameID()
+            );
+            ChessGame game = gameData.game();
+            ChessMove move = command.getMove();
+
+            if (game.isInCheckmate(game.getTeamTurn())
+                    || game.isInStalemate(game.getTeamTurn())) {
+                sendError(ctx, "Error: the game is over");
+                return;
+            }
+
+            if (!isValidPosition(move.getStartPosition())
+                    || !isValidPosition(move.getEndPosition())) {
+                sendError(ctx, "Error: invalid move position");
+                return;
+            }
+
+            ChessPiece piece =
+                    game.getBoard().getPiece(move.getStartPosition());
+            ChessGame.TeamColor playerColor =
+                    ChessGame.TeamColor.valueOf(
+                            connection.color().toUpperCase()
+                    );
+
+            if (piece == null || piece.getTeamColor() != playerColor) {
+                sendError(ctx, "Error: you can only move your own pieces");
+                return;
+            }
+
+            game.makeMove(move);
+
+            GameData updatedGame = new GameData(
+                    gameData.gameID(),
+                    gameData.whiteUsername(),
+                    gameData.blackUsername(),
+                    gameData.gameName(),
+                    game
+            );
+            gameService.updateGame(updatedGame);
+
+            broadcastLoadGame(gameData.gameID(), updatedGame);
+            broadcastNotification(
+                    gameData.gameID(),
+                    username + " made move " + move + ".",
+                    ctx
+            );
+
+            String resultNotification = getResultNotification(updatedGame);
+            if (resultNotification != null) {
+                broadcastNotification(
+                        gameData.gameID(),
+                        resultNotification,
+                        null
+                );
+            }
+        } catch (InvalidMoveException e) {
+            sendError(ctx, "Error: " + e.getMessage());
+        } catch (BadRequestException | UnauthorizedException e) {
+            sendError(ctx, "Error: " + e.getMessage());
+        } catch (DataAccessException e) {
+            sendError(ctx, "Error: could not make move");
+        }
     }
 
     private void handleLeave(WsContext ctx, UserGameCommand command) {
@@ -152,6 +244,75 @@ public class WebSocketHandler {
                 "serverMessageType", "NOTIFICATION",
                 "message", message
         )));
+    }
+
+    private boolean isValidPosition(ChessPosition position) {
+        return position != null
+                && position.getRow() >= 1
+                && position.getRow() <= 8
+                && position.getColumn() >= 1
+                && position.getColumn() <= 8;
+    }
+
+    private void broadcastLoadGame(int gameID, GameData game) {
+        Set<WsContext> gameClients = clientsByGame.get(gameID);
+        if (gameClients == null) {
+            return;
+        }
+
+        for (WsContext client : new ArrayList<>(gameClients)) {
+            try {
+                client.send(gson.toJson(Map.of(
+                        "serverMessageType", "LOAD_GAME",
+                        "game", game
+                )));
+            } catch (RuntimeException e) {
+                removeConnection(client);
+            }
+        }
+    }
+
+    private void broadcastNotification(
+            int gameID,
+            String message,
+            WsContext excludedClient
+    ) {
+        Set<WsContext> gameClients = clientsByGame.get(gameID);
+        if (gameClients == null) {
+            return;
+        }
+
+        for (WsContext client : new ArrayList<>(gameClients)) {
+            if (client == excludedClient) {
+                continue;
+            }
+
+            try {
+                sendNotification(client, message);
+            } catch (RuntimeException e) {
+                removeConnection(client);
+            }
+        }
+    }
+
+    private String getResultNotification(GameData gameData) {
+        ChessGame game = gameData.game();
+        ChessGame.TeamColor teamToMove = game.getTeamTurn();
+        String username = teamToMove == ChessGame.TeamColor.WHITE
+                ? gameData.whiteUsername()
+                : gameData.blackUsername();
+
+        if (game.isInCheckmate(teamToMove)) {
+            return username + " is in checkmate.";
+        }
+        if (game.isInStalemate(teamToMove)) {
+            return username + " is in stalemate.";
+        }
+        if (game.isInCheck(teamToMove)) {
+            return username + " is in check.";
+        }
+
+        return null;
     }
 
 }

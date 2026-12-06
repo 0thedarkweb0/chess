@@ -122,4 +122,8 @@ public class GameService{
 
         return auth.username();
     }
+
+    public void updateGame(GameData game) throws DataAccessException {
+        gameDAO.updateGame(game);
+    }
 }
