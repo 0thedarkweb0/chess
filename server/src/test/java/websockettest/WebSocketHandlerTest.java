@@ -169,6 +169,192 @@ class WebSocketHandlerTest {
         );
     }
 
+    @Test
+    void moveNoConnect() throws Exception {
+        sendMove(TOKEN, new ChessMove(
+                new ChessPosition(2, 5),
+                new ChessPosition(4, 5),
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void moveBadToken() throws Exception {
+        connect(TOKEN);
+        sendMove("bad-token", new ChessMove(
+                new ChessPosition(2, 5),
+                new ChessPosition(4, 5),
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void moveWrongGame() throws Exception {
+        connect(TOKEN);
+        sendMove(TOKEN, gameID + 1, new ChessMove(
+                new ChessPosition(2, 5),
+                new ChessPosition(4, 5),
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void moveMissingData() throws Exception {
+        connect(TOKEN);
+
+        sendCommand(new UserGameCommand(
+                UserGameCommand.CommandType.MAKE_MOVE,
+                TOKEN,
+                gameID
+        ));
+        assertErrorResponse(listener.awaitMessage());
+
+        sendCommand(new UserGameCommand(
+                UserGameCommand.CommandType.MAKE_MOVE,
+                TOKEN,
+                null,
+                new ChessMove(
+                        new ChessPosition(2, 5),
+                        new ChessPosition(4, 5),
+                        null
+                )
+        ));
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void moveBadPosition() throws Exception {
+        connect(TOKEN);
+        sendMove(TOKEN, new ChessMove(
+                new ChessPosition(0, 5),
+                new ChessPosition(2, 5),
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void moveOwnPiece() throws Exception {
+        connect(BLACK_TOKEN);
+        sendMove(BLACK_TOKEN, new ChessMove(
+                new ChessPosition(2, 5),
+                new ChessPosition(4, 5),
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void moveIllegal() throws Exception {
+        connect(TOKEN);
+        sendMove(TOKEN, new ChessMove(
+                new ChessPosition(1, 1),
+                new ChessPosition(1, 5),
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+        assertEquals(
+                ChessGame.TeamColor.WHITE,
+                gameDAO.getGame(gameID).game().getTeamTurn()
+        );
+    }
+
+    @Test
+    void resignWorks() throws Exception {
+        connect(TOKEN);
+        sendResign(TOKEN);
+
+        JsonObject response =
+                gson.fromJson(listener.awaitMessage(), JsonObject.class);
+        assertEquals(
+                "NOTIFICATION",
+                response.get("serverMessageType").getAsString()
+        );
+        assertTrue(
+                response.get("message").getAsString().contains("alice")
+        );
+        assertTrue(
+                gameDAO.getGame(gameID).game().isGameOver()
+        );
+    }
+
+    @Test
+    void resignNoConnect() throws Exception {
+        sendResign(TOKEN);
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void resignBadToken() throws Exception {
+        connect(TOKEN);
+        sendResign(BLACK_TOKEN);
+
+        assertErrorResponse(listener.awaitMessage());
+        assertFalse(gameDAO.getGame(gameID).game().isGameOver());
+    }
+
+    @Test
+    void resignMissingId() throws Exception {
+        connect(TOKEN);
+        sendCommand(new UserGameCommand(
+                UserGameCommand.CommandType.RESIGN,
+                TOKEN,
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void resignObserver() throws Exception {
+        connect(OBSERVER_TOKEN);
+        sendResign(OBSERVER_TOKEN);
+
+        assertErrorResponse(listener.awaitMessage());
+        assertFalse(gameDAO.getGame(gameID).game().isGameOver());
+    }
+
+    @Test
+    void resignTwice() throws Exception {
+        connect(TOKEN);
+        sendResign(TOKEN);
+        listener.awaitMessage();
+
+        sendResign(TOKEN);
+
+        assertErrorResponse(listener.awaitMessage());
+    }
+
+    @Test
+    void moveAfterResign() throws Exception {
+        connect(TOKEN);
+        sendResign(TOKEN);
+        listener.awaitMessage();
+
+        sendMove(TOKEN, new ChessMove(
+                new ChessPosition(2, 5),
+                new ChessPosition(4, 5),
+                null
+        ));
+
+        assertErrorResponse(listener.awaitMessage());
+        assertTrue(gameDAO.getGame(gameID).game().isGameOver());
+        assertEquals(
+                ChessGame.TeamColor.WHITE,
+                gameDAO.getGame(gameID).game().getTeamTurn()
+        );
+    }
+
     private void sendConnect(String token, int id) {
         var command = new UserGameCommand(
                 UserGameCommand.CommandType.CONNECT,
@@ -190,12 +376,27 @@ class WebSocketHandlerTest {
     }
 
     private void sendMove(String token, ChessMove move) {
-        var command = new UserGameCommand(
+        sendMove(token, gameID, move);
+    }
+
+    private void sendMove(String token, int id, ChessMove move) {
+        sendCommand(new UserGameCommand(
                 UserGameCommand.CommandType.MAKE_MOVE,
                 token,
-                gameID,
+                id,
                 move
-        );
+        ));
+    }
+
+    private void sendResign(String token) {
+        sendCommand(new UserGameCommand(
+                UserGameCommand.CommandType.RESIGN,
+                token,
+                gameID
+        ));
+    }
+
+    private void sendCommand(UserGameCommand command) {
         socket.sendText(gson.toJson(command), true).join();
     }
 
