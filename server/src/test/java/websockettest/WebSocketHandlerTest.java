@@ -1,11 +1,15 @@
 package websockettest;
 
+import chess.ChessGame;
+import chess.ChessMove;
+import chess.ChessPosition;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import dataaccess.memory.MemoryAuthDAO;
 import dataaccess.memory.MemoryGameDAO;
 import io.javalin.Javalin;
 import model.AuthData;
+import model.GameData;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +28,8 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WebSocketHandlerTest {
+    private static final String BLACK_TOKEN = "black-token";
+    private static final String OBSERVER_TOKEN = "observer-token";
     private static final String TOKEN = "valid-token";
 
     private final Gson gson = new Gson();
@@ -31,14 +37,25 @@ class WebSocketHandlerTest {
     private WebSocket socket;
     private MessageListener listener;
     private int gameID;
+    private MemoryGameDAO gameDAO;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         var authDAO = new MemoryAuthDAO();
         authDAO.createAuth(new AuthData(TOKEN, "alice"));
+        authDAO.createAuth(new AuthData(BLACK_TOKEN, "bob"));
+        authDAO.createAuth(new AuthData(OBSERVER_TOKEN, "observer"));
 
-        var gameDAO = new MemoryGameDAO();
+        gameDAO = new MemoryGameDAO();
         gameID = gameDAO.createGame("test game");
+
+        gameDAO.updateGame(new GameData(
+                gameID,
+                "alice",
+                "bob",
+                "test game",
+                new ChessGame()
+        ));
 
         var gameService = new GameService(authDAO, gameDAO);
         var handler = new WebSocketHandler(gson, gameService);
@@ -93,12 +110,108 @@ class WebSocketHandlerTest {
 
         assertErrorResponse(listener.awaitMessage());
     }
+    @Test
+    void validMoveSavesGameAndReturnsUpdatedGame() throws Exception {
+        connect(TOKEN);
+
+        ChessPosition start = new ChessPosition(2, 5);
+        ChessPosition end = new ChessPosition(4, 5);
+        sendMove(TOKEN, new ChessMove(start, end, null));
+
+        JsonObject response =
+                gson.fromJson(listener.awaitMessage(), JsonObject.class);
+
+        assertEquals(
+                "LOAD_GAME",
+                response.get("serverMessageType").getAsString()
+        );
+        assertNull(gameDAO.getGame(gameID).game().getBoard().getPiece(start));
+        assertNotNull(gameDAO.getGame(gameID).game().getBoard().getPiece(end));
+        assertEquals(
+                ChessGame.TeamColor.BLACK,
+                gameDAO.getGame(gameID).game().getTeamTurn()
+        );
+    }
+
+    @Test
+    void illegalMoveReturnsErrorAndLeavesGameUnchanged() throws Exception {
+        connect(TOKEN);
+
+        ChessPosition start = new ChessPosition(1, 1);
+        ChessPosition end = new ChessPosition(1, 5);
+        sendMove(TOKEN, new ChessMove(start, end, null));
+
+        assertErrorResponse(listener.awaitMessage());
+        assertNotNull(gameDAO.getGame(gameID).game().getBoard().getPiece(start));
+        assertNull(gameDAO.getGame(gameID).game().getBoard().getPiece(end));
+        assertEquals(
+                ChessGame.TeamColor.WHITE,
+                gameDAO.getGame(gameID).game().getTeamTurn()
+        );
+    }
+
+    @Test
+    void blackCannotMoveBeforeWhite() throws Exception {
+        connect(BLACK_TOKEN);
+
+        ChessMove move = new ChessMove(
+                new ChessPosition(7, 5),
+                new ChessPosition(5, 5),
+                null
+        );
+        sendMove(BLACK_TOKEN, move);
+
+        assertErrorResponse(listener.awaitMessage());
+        assertEquals(
+                ChessGame.TeamColor.WHITE,
+                gameDAO.getGame(gameID).game().getTeamTurn()
+        );
+    }
+
+    @Test
+    void observerCannotMakeMove() throws Exception {
+        connect(OBSERVER_TOKEN);
+
+        ChessMove move = new ChessMove(
+                new ChessPosition(2, 5),
+                new ChessPosition(4, 5),
+                null
+        );
+        sendMove(OBSERVER_TOKEN, move);
+
+        assertErrorResponse(listener.awaitMessage());
+        assertEquals(
+                ChessGame.TeamColor.WHITE,
+                gameDAO.getGame(gameID).game().getTeamTurn()
+        );
+    }
 
     private void sendConnect(String token, int id) {
         var command = new UserGameCommand(
                 UserGameCommand.CommandType.CONNECT,
                 token,
                 id
+        );
+        socket.sendText(gson.toJson(command), true).join();
+    }
+
+    private void connect(String token) throws Exception {
+        sendConnect(token, gameID);
+
+        JsonObject response =
+                gson.fromJson(listener.awaitMessage(), JsonObject.class);
+        assertEquals(
+                "LOAD_GAME",
+                response.get("serverMessageType").getAsString()
+        );
+    }
+
+    private void sendMove(String token, ChessMove move) {
+        var command = new UserGameCommand(
+                UserGameCommand.CommandType.MAKE_MOVE,
+                token,
+                gameID,
+                move
         );
         socket.sendText(gson.toJson(command), true).join();
     }

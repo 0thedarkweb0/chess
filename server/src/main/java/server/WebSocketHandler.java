@@ -205,8 +205,73 @@ public class WebSocketHandler {
         }
     }
 
-    private void handleLeave(WsContext ctx, UserGameCommand command) {
-        // TODO: implement later
+    private synchronized void handleLeave(
+            WsContext ctx,
+            UserGameCommand command
+    ) {
+        try {
+            if (command.getGameID() == null) {
+                sendError(ctx, "Error: missing game ID");
+                return;
+            }
+
+            ConnectedClient connection = clientInfo.get(ctx);
+            if (connection == null
+                    || connection.gameID() != command.getGameID()) {
+                sendError(ctx, "Error: connect to the game before leaving");
+                return;
+            }
+
+            String username =
+                    gameService.usernameForAuthToken(command.getAuthToken());
+            if (!username.equals(connection.username())) {
+                sendError(ctx, "Error: invalid auth token for this connection");
+                return;
+            }
+
+            GameData gameData = gameService.returnGameConnect(
+                    command.getAuthToken(),
+                    command.getGameID()
+            );
+
+            String whiteUsername = gameData.whiteUsername();
+            String blackUsername = gameData.blackUsername();
+
+            if ("white".equals(connection.color())) {
+                if (!username.equals(whiteUsername)) {
+                    sendError(ctx, "Error: you are not the white player");
+                    return;
+                }
+                whiteUsername = null;
+            } else if ("black".equals(connection.color())) {
+                if (!username.equals(blackUsername)) {
+                    sendError(ctx, "Error: you are not the black player");
+                    return;
+                }
+                blackUsername = null;
+            }
+
+            if (connection.color() != null) {
+                gameService.updateGame(new GameData(
+                        gameData.gameID(),
+                        whiteUsername,
+                        blackUsername,
+                        gameData.gameName(),
+                        gameData.game()
+                ));
+            }
+
+            broadcastNotification(
+                    gameData.gameID(),
+                    username + " left the game.",
+                    ctx
+            );
+            removeConnection(ctx);
+        } catch (BadRequestException | UnauthorizedException e) {
+            sendError(ctx, "Error: " + e.getMessage());
+        } catch (DataAccessException e) {
+            sendError(ctx, "Error: could not leave game");
+        }
     }
 
     private void handleResign(WsContext ctx, UserGameCommand command) {
