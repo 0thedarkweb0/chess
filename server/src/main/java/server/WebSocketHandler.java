@@ -146,14 +146,14 @@ public class WebSocketHandler {
             ChessGame game = gameData.game();
             ChessMove move = command.getMove();
 
-            if (game.isInCheckmate(game.getTeamTurn())
+            if (game.isGameOver() || game.isInCheckmate(game.getTeamTurn())
                     || game.isInStalemate(game.getTeamTurn())) {
                 sendError(ctx, "Error: the game is over");
                 return;
             }
 
-            if (!isValidPosition(move.getStartPosition())
-                    || !isValidPosition(move.getEndPosition())) {
+            if (notValidPosition(move.getStartPosition())
+                    || notValidPosition(move.getEndPosition())) {
                 sendError(ctx, "Error: invalid move position");
                 return;
             }
@@ -196,9 +196,7 @@ public class WebSocketHandler {
                         null
                 );
             }
-        } catch (InvalidMoveException e) {
-            sendError(ctx, "Error: " + e.getMessage());
-        } catch (BadRequestException | UnauthorizedException e) {
+        } catch (InvalidMoveException | BadRequestException | UnauthorizedException e) {
             sendError(ctx, "Error: " + e.getMessage());
         } catch (DataAccessException e) {
             sendError(ctx, "Error: could not make move");
@@ -274,8 +272,70 @@ public class WebSocketHandler {
         }
     }
 
-    private void handleResign(WsContext ctx, UserGameCommand command) {
-        // TODO: implement later
+    private synchronized void handleResign(
+            WsContext ctx,
+            UserGameCommand command
+    ) {
+        try {
+            if (command.getGameID() == null) {
+                sendError(ctx, "Error: missing game ID");
+                return;
+            }
+
+            ConnectedClient connection = clientInfo.get(ctx);
+            if (connection == null
+                    || connection.gameID() != command.getGameID()) {
+                sendError(ctx, "Error: connect to the game before resigning");
+                return;
+            }
+
+            String username =
+                    gameService.usernameForAuthToken(command.getAuthToken());
+            if (!username.equals(connection.username())) {
+                sendError(ctx, "Error: invalid auth token for this connection");
+                return;
+            }
+
+            if (connection.color() == null) {
+                sendError(ctx, "Error: observers cannot resign");
+                return;
+            }
+
+            GameData gameData = gameService.returnGameConnect(
+                    command.getAuthToken(),
+                    command.getGameID()
+            );
+            ChessGame game = gameData.game();
+            ChessGame.TeamColor teamToMove = game.getTeamTurn();
+
+            if (game.isGameOver()
+                    || game.isInCheckmate(teamToMove)
+                    || game.isInStalemate(teamToMove)) {
+                sendError(ctx, "Error: the game is over");
+                return;
+            }
+
+            game.setGameOver(true);
+
+            GameData resignedGame = new GameData(
+                    gameData.gameID(),
+                    gameData.whiteUsername(),
+                    gameData.blackUsername(),
+                    gameData.gameName(),
+                    game
+            );
+            gameService.updateGame(resignedGame);
+
+            broadcastNotification(
+                    gameData.gameID(),
+                    username + " resigned the game.",
+                    null
+            );
+        } catch (BadRequestException | UnauthorizedException e) {
+            sendError(ctx, "Error: " + e.getMessage());
+        } catch (DataAccessException e) {
+            sendError(ctx, "Error: could not resign from game");
+        }
     }
 
     private void sendError(WsContext ctx, String message) {
@@ -311,12 +371,12 @@ public class WebSocketHandler {
         )));
     }
 
-    private boolean isValidPosition(ChessPosition position) {
-        return position != null
-                && position.getRow() >= 1
-                && position.getRow() <= 8
-                && position.getColumn() >= 1
-                && position.getColumn() <= 8;
+    private boolean notValidPosition(ChessPosition position) {
+        return position == null
+                || position.getRow() < 1
+                || position.getRow() > 8
+                || position.getColumn() < 1
+                || position.getColumn() > 8;
     }
 
     private void broadcastLoadGame(int gameID, GameData game) {
