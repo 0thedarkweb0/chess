@@ -348,7 +348,7 @@ public class WebSocketHandler {
         }
 
         for (WsContext client : new ArrayList<>(gameClients)) {
-            if (client == excludedClient) {
+            if ((excludedClient != null) && client.equals(excludedClient)){
                 continue;
             }
 

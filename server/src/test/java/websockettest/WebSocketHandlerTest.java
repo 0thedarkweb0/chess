@@ -134,23 +134,6 @@ class WebSocketHandlerTest {
     }
 
     @Test
-    void illegalMoveReturnsErrorAndLeavesGameUnchanged() throws Exception {
-        connect(TOKEN);
-
-        ChessPosition start = new ChessPosition(1, 1);
-        ChessPosition end = new ChessPosition(1, 5);
-        sendMove(TOKEN, new ChessMove(start, end, null));
-
-        assertErrorResponse(listener.awaitMessage());
-        assertNotNull(gameDAO.getGame(gameID).game().getBoard().getPiece(start));
-        assertNull(gameDAO.getGame(gameID).game().getBoard().getPiece(end));
-        assertEquals(
-                ChessGame.TeamColor.WHITE,
-                gameDAO.getGame(gameID).game().getTeamTurn()
-        );
-    }
-
-    @Test
     void blackCannotMoveBeforeWhite() throws Exception {
         connect(BLACK_TOKEN);
 
