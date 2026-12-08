@@ -1,6 +1,7 @@
 package client;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import model.AuthData;
 
 import java.io.IOException;
@@ -9,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class ServerFacade {
     private final String serverUrl;
@@ -19,6 +21,15 @@ public class ServerFacade {
         this.serverUrl = "http://localhost:" + port;
         this.httpClient = HttpClient.newHttpClient();
         this.gson = new Gson();
+    }
+    public WebSocketCommunicator createWebSocket(
+            Consumer<JsonObject> observer
+    ) {
+        String websocketUrl = serverUrl.replaceFirst("^http", "ws");
+        return new WebSocketCommunicator(
+                websocketUrl + "/ws",
+                observer
+        );
     }
     public record GameInfo(
             int gameID,
