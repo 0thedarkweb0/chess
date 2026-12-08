@@ -282,39 +282,10 @@ public class ClientMain {
         AtomicReference<GameData> currentGame = new AtomicReference<>();
         AtomicReference<Set<ChessPosition>> highlighted =
                 new AtomicReference<>(Set.of());
-        Gson gson = new Gson();
 
-        WebSocketCommunicator websocket = facade.createWebSocket(message -> {
-            String type = message.get("serverMessageType").getAsString();
-
-            synchronized (System.out) {
-                switch (type) {
-                    case "LOAD_GAME" -> {
-                        GameData game = gson.fromJson(
-                                message.get("game"),
-                                GameData.class
-                        );
-                        currentGame.set(game);
-                        highlighted.set(Set.of());
-                        drawBoard(
-                                game.game().getBoard(),
-                                blackPerspective,
-                                highlighted.get()
-                        );
-                    }
-                    case "NOTIFICATION" ->
-                            System.out.println(
-                                    message.get("message").getAsString()
-                            );
-                    case "ERROR" ->
-                            System.out.println(
-                                    message.get("errorMessage").getAsString()
-                            );
-                    default ->
-                            System.out.println("Unknown server message.");
-                }
-            }
-        });
+        WebSocketCommunicator websocket = createGameplayWebSocket(
+                facade, currentGame, highlighted, blackPerspective
+        );
 
         try {
             websocket.connect();
@@ -329,151 +300,18 @@ public class ClientMain {
                             + "[q|r|b|n], highlight <square>, resign, leave"
             );
 
-            while (true) {
-                System.out.print("game> ");
-                if (!scanner.hasNextLine()) {
-                    break;
-                }
-
-                String input = scanner.nextLine().trim();
-                if (input.isEmpty()) {
-                    continue;
-                }
-
-                String[] words = input.split("\\s+");
-                String command = words[0].toLowerCase();
-
-                switch (command) {
-                    case "help" ->
-                            System.out.println(
-                                    "Commands: help, redraw, "
-                                            + "move <from> <to> [q|r|b|n], "
-                                            + "highlight <square>, resign, leave"
-                            );
-
-                    case "redraw" -> {
-                        GameData game = currentGame.get();
-                        if (game == null) {
-                            System.out.println("The game board is loading.");
-                        } else {
-                            drawBoard(
-                                    game.game().getBoard(),
-                                    blackPerspective,
-                                    highlighted.get()
-                            );
-                        }
-                    }
-
-                    case "move" -> {
-                        if (words.length < 3 || words.length > 4) {
-                            System.out.println(
-                                    "Use: move <from> <to> [q|r|b|n]"
-                            );
-                            continue;
-                        }
-
-                        try {
-                            ChessMove move = new ChessMove(
-                                    parsePosition(words[1]),
-                                    parsePosition(words[2]),
-                                    words.length == 4
-                                            ? parsePromotion(words[3])
-                                            : null
-                            );
-                            websocket.send(new UserGameCommand(
-                                    UserGameCommand.CommandType.MAKE_MOVE,
-                                    currentUser.authToken(),
-                                    selectedGame.gameID(),
-                                    move
-                            ));
-                        } catch (IllegalArgumentException e) {
-                            System.out.println(e.getMessage());
-                        }
-                    }
-
-                    case "highlight" -> {
-                        if (words.length != 2) {
-                            System.out.println("Use: highlight <square>");
-                            continue;
-                        }
-
-                        GameData game = currentGame.get();
-                        if (game == null) {
-                            System.out.println("The game board is loading.");
-                            continue;
-                        }
-
-                        try {
-                            ChessPosition position = parsePosition(words[1]);
-                            Collection<ChessMove> moves =
-                                    game.game().validMoves(position);
-                            if (moves == null) {
-                                System.out.println(
-                                        "There is no piece on that square."
-                                );
-                                continue;
-                            }
-
-                            Set<ChessPosition> squares = new HashSet<>();
-                            squares.add(position);
-                            for (ChessMove move : moves) {
-                                squares.add(move.getEndPosition());
-                            }
-
-                            highlighted.set(squares);
-                            drawBoard(
-                                    game.game().getBoard(),
-                                    blackPerspective,
-                                    squares
-                            );
-                        } catch (IllegalArgumentException e) {
-                            System.out.println(e.getMessage());
-                        }
-                    }
-
-                    case "resign" -> {
-                        if (color == null) {
-                            System.out.println(
-                                    "Observers cannot resign."
-                            );
-                            continue;
-                        }
-
-                        System.out.print("Resign from the game? (yes/no): ");
-                        String answer = scanner.nextLine().trim();
-                        if (answer.equalsIgnoreCase("yes")
-                                || answer.equalsIgnoreCase("y")) {
-                            websocket.send(new UserGameCommand(
-                                    UserGameCommand.CommandType.RESIGN,
-                                    currentUser.authToken(),
-                                    selectedGame.gameID()
-                            ));
-                        }
-                    }
-
-                    case "leave" -> {
-                        websocket.send(new UserGameCommand(
-                                UserGameCommand.CommandType.LEAVE,
-                                currentUser.authToken(),
-                                selectedGame.gameID()
-                        ));
-                        return;
-                    }
-
-                    default ->
-                            System.out.println(
-                                    "Unknown gameplay command. Type help."
-                            );
-                }
-            }
+            runGameplayCommands(
+                    scanner, websocket, currentUser, selectedGame, color,
+                    blackPerspective, currentGame, highlighted
+            );
         } catch (RuntimeException e) {
             System.out.println(
-                    "Could not continue the game connection: "
-                            + e.getMessage()
+                    "Could not continue the game connection: " + e.getMessage()
             );
         } finally {
             websocket.close();
         }
+
     }
     private static void listGameHelp(List<ServerFacade.GameInfo> games, AuthData currentUser, ServerFacade facade){
         System.out.print("Games: ");
@@ -544,6 +382,193 @@ public class ClientMain {
                     "Promotion must be q, r, b, or n."
             );
         };
+    }
+    private static void runGameplayCommands(
+            Scanner scanner,
+            WebSocketCommunicator websocket,
+            AuthData currentUser,
+            ServerFacade.GameInfo selectedGame,
+            String color,
+            boolean blackPerspective,
+            AtomicReference<GameData> currentGame,
+            AtomicReference<Set<ChessPosition>> highlighted
+    ) {
+        while (true) {
+            System.out.print("game> ");
+            if (!scanner.hasNextLine()) {
+                break;
+            }
+
+            String input = scanner.nextLine().trim();
+            if (input.isEmpty()) {
+                continue;
+            }
+
+            String[] words = input.split("\\s+");
+            String command = words[0].toLowerCase();
+
+            switch (command) {
+                case "help" ->
+                        System.out.println(
+                                "Commands: help, redraw, "
+                                        + "move <from> <to> [q|r|b|n], "
+                                        + "highlight <square>, resign, leave"
+                        );
+
+                case "redraw" -> {
+                    GameData game = currentGame.get();
+                    if (game == null) {
+                        System.out.println("The game board is loading.");
+                    } else {
+                        drawBoard(
+                                game.game().getBoard(),
+                                blackPerspective,
+                                highlighted.get()
+                        );
+                    }
+                }
+
+                case "move" -> {
+                    if (words.length < 3 || words.length > 4) {
+                        System.out.println(
+                                "Use: move <from> <to> [q|r|b|n]"
+                        );
+                        continue;
+                    }
+
+                    try {
+                        ChessMove move = new ChessMove(
+                                parsePosition(words[1]),
+                                parsePosition(words[2]),
+                                words.length == 4
+                                        ? parsePromotion(words[3])
+                                        : null
+                        );
+                        websocket.send(new UserGameCommand(
+                                UserGameCommand.CommandType.MAKE_MOVE,
+                                currentUser.authToken(),
+                                selectedGame.gameID(),
+                                move
+                        ));
+                    } catch (IllegalArgumentException e) {
+                        System.out.println(e.getMessage());
+                    }
+                }
+
+                case "highlight" -> {
+                    if (words.length != 2) {
+                        System.out.println("Use: highlight <square>");
+                        continue;
+                    }
+
+                    GameData game = currentGame.get();
+                    if (game == null) {
+                        System.out.println("The game board is loading.");
+                        continue;
+                    }
+
+                    try {
+                        ChessPosition position = parsePosition(words[1]);
+                        Collection<ChessMove> moves =
+                                game.game().validMoves(position);
+                        if (moves == null) {
+                            System.out.println(
+                                    "There is no piece on that square."
+                            );
+                            continue;
+                        }
+
+                        Set<ChessPosition> squares = new HashSet<>();
+                        squares.add(position);
+                        for (ChessMove move : moves) {
+                            squares.add(move.getEndPosition());
+                        }
+
+                        highlighted.set(squares);
+                        drawBoard(
+                                game.game().getBoard(),
+                                blackPerspective,
+                                squares
+                        );
+                    } catch (IllegalArgumentException e) {
+                        System.out.println(e.getMessage());
+                    }
+                }
+
+                case "resign" -> {
+                    if (color == null) {
+                        System.out.println(
+                                "Observers cannot resign."
+                        );
+                        continue;
+                    }
+
+                    System.out.print("Resign from the game? (yes/no): ");
+                    String answer = scanner.nextLine().trim();
+                    if (answer.equalsIgnoreCase("yes")
+                            || answer.equalsIgnoreCase("y")) {
+                        websocket.send(new UserGameCommand(
+                                UserGameCommand.CommandType.RESIGN,
+                                currentUser.authToken(),
+                                selectedGame.gameID()
+                        ));
+                    }
+                }
+
+                case "leave" -> {
+                    websocket.send(new UserGameCommand(
+                            UserGameCommand.CommandType.LEAVE,
+                            currentUser.authToken(),
+                            selectedGame.gameID()
+                    ));
+                    return;
+                }
+
+                default ->
+                        System.out.println(
+                                "Unknown gameplay command. Type help."
+                        );
+            }
+        }
+    }
+    private static WebSocketCommunicator createGameplayWebSocket(
+            ServerFacade facade,
+            AtomicReference<GameData> currentGame,
+            AtomicReference<Set<ChessPosition>> highlighted,
+            boolean blackPerspective
+    ) {
+        Gson gson = new Gson();
+
+        return facade.createWebSocket(message -> {
+            String type = message.get("serverMessageType").getAsString();
+
+            synchronized (System.out) {
+                switch (type) {
+                    case "LOAD_GAME" -> {
+                        GameData game = gson.fromJson(
+                                message.get("game"),
+                                GameData.class
+                        );
+                        currentGame.set(game);
+                        highlighted.set(Set.of());
+                        drawBoard(
+                                game.game().getBoard(),
+                                blackPerspective,
+                                highlighted.get()
+                        );
+                    }
+                    case "NOTIFICATION" ->
+                            System.out.println(
+                                    message.get("message").getAsString()
+                            );
+                    case "ERROR" ->
+                            System.out.println(
+                                    message.get("errorMessage").getAsString()
+                            );
+                    default -> System.out.println("Unknown server message.");
+                }
+            }
+        });
     }
 }
 
