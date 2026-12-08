@@ -1,5 +1,6 @@
 package client;
 import java.io.IOException;
+import java.net.http.WebSocket;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import static client.BoardPrint.drawBoard;
@@ -359,70 +360,11 @@ public class ClientMain {
                 }
 
                 case "move" -> {
-                    if (words.length < 3 || words.length > 4) {
-                        System.out.println(
-                                "Use: move <from> <to> [q|r|b|n]"
-                        );
-                        continue;
-                    }
-
-                    try {
-                        ChessMove move = new ChessMove(
-                                parsePosition(words[1]),
-                                parsePosition(words[2]),
-                                words.length == 4
-                                        ? parsePromotion(words[3])
-                                        : null
-                        );
-                        websocket.send(new UserGameCommand(
-                                UserGameCommand.CommandType.MAKE_MOVE,
-                                currentUser.authToken(),
-                                selectedGame.gameID(),
-                                move
-                        ));
-                    } catch (IllegalArgumentException e) {
-                        System.out.println(e.getMessage());
-                    }
+                    handleMove(words, websocket, currentUser, selectedGame);
                 }
 
                 case "highlight" -> {
-                    if (words.length != 2) {
-                        System.out.println("Use: highlight <square>");
-                        continue;
-                    }
-
-                    GameData game = currentGame.get();
-                    if (game == null) {
-                        System.out.println("The game board is loading.");
-                        continue;
-                    }
-
-                    try {
-                        ChessPosition position = parsePosition(words[1]);
-                        Collection<ChessMove> moves =
-                                game.game().validMoves(position);
-                        if (moves == null) {
-                            System.out.println(
-                                    "There is no piece on that square."
-                            );
-                            continue;
-                        }
-
-                        Set<ChessPosition> squares = new HashSet<>();
-                        squares.add(position);
-                        for (ChessMove move : moves) {
-                            squares.add(move.getEndPosition());
-                        }
-
-                        highlighted.set(squares);
-                        drawBoard(
-                                game.game().getBoard(),
-                                blackPerspective,
-                                squares
-                        );
-                    } catch (IllegalArgumentException e) {
-                        System.out.println(e.getMessage());
-                    }
+                    handleHighlight(words, currentGame, blackPerspective, highlighted);
                 }
 
                 case "resign" -> {
@@ -461,6 +403,75 @@ public class ClientMain {
             }
         }
     }
+    private static void handleMove(String[] words, WebSocketCommunicator websocket, AuthData currentUser, ServerFacade.GameInfo selectedGame){
+            if (words.length < 3 || words.length > 4) {
+                System.out.println(
+                        "Use: move <from> <to> [q|r|b|n]"
+                );
+                return;
+            }
+
+            try {
+                ChessMove move = new ChessMove(
+                        parsePosition(words[1]),
+                        parsePosition(words[2]),
+                        words.length == 4
+                                ? parsePromotion(words[3])
+                                : null
+                );
+                websocket.send(new UserGameCommand(
+                        UserGameCommand.CommandType.MAKE_MOVE,
+                        currentUser.authToken(),
+                        selectedGame.gameID(),
+                        move
+                ));
+            } catch (IllegalArgumentException e) {
+                System.out.println(e.getMessage());
+            }
+    }
+
+    private static void handleHighlight(String[] words,
+                                 AtomicReference<GameData> currentGame,
+                                 boolean blackPerspective,
+                                 AtomicReference<Set<ChessPosition>> highlighted)
+    {
+        if (words.length != 2) {
+            System.out.println("Use: highlight <square>");
+            return;
+        }
+
+        GameData game = currentGame.get();
+        if (game == null) {
+            System.out.println("The game board is loading.");
+            return;
+        }
+
+        try {
+            ChessPosition position = parsePosition(words[1]);
+            Collection<ChessMove> moves =
+                    game.game().validMoves(position);
+            if (moves == null) {
+                System.out.println(
+                        "There is no piece on that square."
+                );
+                return;
+            }
+
+            Set<ChessPosition> squares = new HashSet<>();
+            squares.add(position);
+            for (ChessMove move : moves) {
+                squares.add(move.getEndPosition());
+            }
+
+            highlighted.set(squares);
+            drawBoard(
+                    game.game().getBoard(),
+                    blackPerspective,
+                    squares
+            );
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+        }}
     private static WebSocketCommunicator createGameplayWebSocket(
             ServerFacade facade,
             AtomicReference<GameData> currentGame,
@@ -468,10 +479,8 @@ public class ClientMain {
             boolean blackPerspective
     ) {
         Gson gson = new Gson();
-
         return facade.createWebSocket(message -> {
             String type = message.get("serverMessageType").getAsString();
-
             synchronized (System.out) {
                 switch (type) {
                     case "LOAD_GAME" -> {
@@ -485,20 +494,12 @@ public class ClientMain {
                                 game.game().getBoard(),
                                 blackPerspective,
                                 highlighted.get()
-                        );
-                    }
+                        );}
                     case "NOTIFICATION" ->
                             System.out.println(
-                                    message.get("message").getAsString()
-                            );
+                                    message.get("message").getAsString());
                     case "ERROR" ->
                             System.out.println(
-                                    message.get("errorMessage").getAsString()
-                            );
+                                    message.get("errorMessage").getAsString());
                     default -> System.out.println("Unknown server message.");
-                }
-            }
-        });
-    }
-}
-
+                }}});}}
