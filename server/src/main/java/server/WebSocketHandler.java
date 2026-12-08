@@ -161,10 +161,7 @@ public class WebSocketHandler {
             ChessPiece piece =
                     game.getBoard().getPiece(move.getStartPosition());
             ChessGame.TeamColor playerColor =
-                    ChessGame.TeamColor.valueOf(
-                            connection.color().toUpperCase()
-                    );
-
+                    ChessGame.TeamColor.valueOf(connection.color().toUpperCase());
             if (piece == null || piece.getTeamColor() != playerColor) {
                 sendError(ctx, "Error: you can only move your own pieces");
                 return;

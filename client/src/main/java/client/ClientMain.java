@@ -117,7 +117,7 @@ public class ClientMain {
         int col = blackPerspective ? 8 : 1;
         int colEnd = blackPerspective ? 1 : 8;
         int colStep = blackPerspective ? -1 : 1;
-        System.out.print("   ");
+        System.out.print("\n ");
         for (int c = col; ; c += colStep) {
             System.out.printf(" %c ", (char) ('a' + c - 1));
             if (c == colEnd) {break;}
@@ -173,8 +173,8 @@ public class ClientMain {
         };
 
         String textColor = piece.getTeamColor() == ChessGame.TeamColor.WHITE
-                ?  SET_TEXT_COLOR_RED
-                : SET_TEXT_COLOR_BLUE;
+                ?  SET_TEXT_COLOR_BLUE
+                : SET_TEXT_COLOR_RED;
 
         return textColor + symbol + RESET_TEXT_COLOR;
     }
